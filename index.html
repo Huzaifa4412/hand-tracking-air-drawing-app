@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Air Drawing</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            margin: 0;
+            background: #050301;
+            overflow: hidden;
+        }
+
+        video {
+            display: none;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            position: absolute;
+            z-index: 1;
+        }
+    </style>
+
+</head>
+
+<body>
+
+    <video id="vid" autoplay playsinline></video>
+    <canvas id="c"></canvas>
+
+    <script>
+
+        const vid = document.getElementById("vid")
+        const c = document.getElementById("c")
+        const ctx = c.getContext("2d")
+
+        /* Canvas size set once */
+        c.width = window.innerWidth
+        c.height = window.innerHeight
+
+        let strokes = []
+        let currentStroke = []
+
+        let shiftPressed = false
+        let drawing = false
+
+        let smoothX = null
+        let smoothY = null
+
+
+        /* Keyboard controls */
+
+        window.onkeydown = (e) => {
+            if (e.key === "Shift") shiftPressed = true
+            if (e.code === "Space") strokes = []
+        }
+
+        window.onkeyup = (e) => {
+            if (e.key === "Shift") shiftPressed = false
+        }
+
+
+        /* MediaPipe result callback */
+
+        function run(results) {
+
+            ctx.drawImage(results.image, 0, 0, c.width, c.height)
+
+            /* dark overlay */
+            ctx.fillStyle = "rgba(10,6,2,0.35)"
+            ctx.fillRect(0, 0, c.width, c.height)
+
+            /* drawing style */
+            ctx.shadowColor = "#F5D061"
+            ctx.shadowBlur = 15
+            ctx.strokeStyle = "#F5D061"
+            ctx.lineWidth = 6
+            ctx.lineCap = "round"
+            ctx.lineJoin = "round"
+
+
+            /* draw previous strokes */
+
+            for (let i = 0; i < strokes.length; i++) {
+
+                ctx.beginPath()
+
+                for (let j = 0; j < strokes[i].length; j++) {
+
+                    if (j === 0)
+                        ctx.moveTo(strokes[i][j].x, strokes[i][j].y)
+                    else
+                        ctx.lineTo(strokes[i][j].x, strokes[i][j].y)
+
+                }
+
+                ctx.stroke()
+
+            }
+
+
+            /* hand detection */
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+
+                const lm = results.multiHandLandmarks[0]
+
+                drawConnectors(ctx, lm, HAND_CONNECTIONS, { color: "rgba(245,208,97,0.3)", lineWidth: 2 })
+                drawLandmarks(ctx, lm, { color: "#ffffff", lineWidth: 1, radius: 2 })
+
+
+                /* index finger tip */
+
+                const index = lm[8]
+
+                const rawX = index.x * c.width
+                const rawY = index.y * c.height
+
+
+                /* smoothing */
+
+                if (smoothX === null) {
+
+                    smoothX = rawX
+                    smoothY = rawY
+
+                } else {
+
+                    smoothX += (rawX - smoothX) * 0.45
+                    smoothY += (rawY - smoothY) * 0.45
+
+                }
+
+
+                /* draw cursor */
+
+                ctx.beginPath()
+                ctx.arc(smoothX, smoothY, 6, 0, Math.PI * 2)
+
+                ctx.fillStyle = shiftPressed ? "#ffffff" : "rgba(245,208,97,0.4)"
+                ctx.fill()
+
+
+                /* drawing logic */
+
+                if (shiftPressed) {
+
+                    if (!drawing) {
+
+                        drawing = true
+                        currentStroke = []
+                        strokes.push(currentStroke)
+
+                    }
+
+                    currentStroke.push({ x: smoothX, y: smoothY })
+
+                } else {
+
+                    drawing = false
+
+                }
+
+            } else {
+
+                drawing = false
+                smoothX = null
+                smoothY = null
+
+            }
+
+        }
+
+
+        /* MediaPipe hands setup */
+
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        })
+
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        })
+
+
+        hands.onResults(run)
+
+
+
+        const camera = new Camera(vid, {
+            onFrame: async () => {
+                await hands.send({ image: vid })
+            },
+            width: 1280,
+            height: 720
+        })
+
+
+        camera.start()
+
+    </script>
+
+</body>
+
+</html>
